@@ -1,0 +1,85 @@
+{
+  "name": "AI Lead Qualifier (Webhook -> GPT -> Google Sheets)",
+  "nodes": [
+    {
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "new-lead",
+        "responseMode": "responseNode",
+        "options": {}
+      },
+      "id": "b1a1c001-0001-4a00-9000-000000000001",
+      "name": "Webhook - New Lead",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "b1a1c001-0001-4a00-9000-0000000000aa"
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "openAiApi",
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({ model: 'gpt-4o-mini', temperature: 0.2, response_format: { type: 'json_object' }, messages: [ { role: 'system', content: 'You qualify inbound B2B leads for a small agency. Reply ONLY with JSON: {\"category\": \"hot\"|\"warm\"|\"cold\"|\"spam\", \"score\": 0-100, \"summary\": \"one sentence\", \"draft_reply\": \"short friendly email reply, max 80 words\"}' }, { role: 'user', content: JSON.stringify($json.body) } ] }) }}",
+        "options": {}
+      },
+      "id": "b1a1c001-0002-4a00-9000-000000000002",
+      "name": "OpenAI - Score Lead",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [240, 0]
+    },
+    {
+      "parameters": {
+        "jsCode": "const lead = $('Webhook - New Lead').first().json.body || {};\nlet ai = {};\ntry {\n  ai = JSON.parse($input.first().json.choices[0].message.content);\n} catch (e) {\n  ai = { category: 'unknown', score: 0, summary: 'AI parse error', draft_reply: '' };\n}\nreturn [{ json: {\n  timestamp: new Date().toISOString(),\n  name: lead.name || '',\n  email: lead.email || '',\n  company: lead.company || '',\n  message: lead.message || '',\n  category: ai.category,\n  score: ai.score,\n  summary: ai.summary,\n  draft_reply: ai.draft_reply\n} }];"
+      },
+      "id": "b1a1c001-0003-4a00-9000-000000000003",
+      "name": "Parse AI Output",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [480, 0]
+    },
+    {
+      "parameters": {
+        "operation": "append",
+        "documentId": { "__rl": true, "value": "PASTE_YOUR_GOOGLE_SHEET_ID", "mode": "id" },
+        "sheetName": { "__rl": true, "value": "Leads", "mode": "name" },
+        "columns": {
+          "mappingMode": "autoMapInputData",
+          "value": {},
+          "matchingColumns": [],
+          "schema": []
+        },
+        "options": {}
+      },
+      "id": "b1a1c001-0004-4a00-9000-000000000004",
+      "name": "Google Sheets - Log Lead",
+      "type": "n8n-nodes-base.googleSheets",
+      "typeVersion": 4.5,
+      "position": [720, 0]
+    },
+    {
+      "parameters": {
+        "respondWith": "json",
+        "responseBody": "={{ JSON.stringify({ ok: true, category: $('Parse AI Output').first().json.category, score: $('Parse AI Output').first().json.score }) }}",
+        "options": {}
+      },
+      "id": "b1a1c001-0005-4a00-9000-000000000005",
+      "name": "Respond to Form",
+      "type": "n8n-nodes-base.respondToWebhook",
+      "typeVersion": 1.1,
+      "position": [960, 0]
+    }
+  ],
+  "connections": {
+    "Webhook - New Lead": { "main": [[{ "node": "OpenAI - Score Lead", "type": "main", "index": 0 }]] },
+    "OpenAI - Score Lead": { "main": [[{ "node": "Parse AI Output", "type": "main", "index": 0 }]] },
+    "Parse AI Output": { "main": [[{ "node": "Google Sheets - Log Lead", "type": "main", "index": 0 }]] },
+    "Google Sheets - Log Lead": { "main": [[{ "node": "Respond to Form", "type": "main", "index": 0 }]] }
+  },
+  "settings": { "executionOrder": "v1" },
+  "pinData": {}
+}
